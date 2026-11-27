@@ -10,6 +10,7 @@ import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.lessEq
+import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.springframework.data.domain.Page
@@ -57,8 +58,13 @@ class ReviewRepository {
         after: LocalDate?,
         before: LocalDate?,
         pageable: Pageable,
+        viewerId: UUID? = null,
     ): Page<Review> {
         val query = ReviewTable.selectAll()
+        if (viewerId != null) {
+            // signed-in callers see public reviews plus their own private ones
+            query.andWhere { (ReviewTable.visibility eq Visibility.PUBLIC) or (ReviewTable.user eq viewerId) }
+        }
         if (userId != null) {
             query.andWhere { ReviewTable.user eq userId }
         }

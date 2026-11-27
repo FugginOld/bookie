@@ -12,6 +12,9 @@ import io.github.bayang.jelu.dto.UpdateReadingEventDto
 import io.github.bayang.jelu.dto.YearStatsCentsDto
 import io.github.bayang.jelu.dto.YearStatsDto
 import io.github.bayang.jelu.dto.assertIsJeluUser
+import io.github.bayang.jelu.errors.JeluAuthenticationException
+import io.github.bayang.jelu.service.Owned
+import io.github.bayang.jelu.service.Ownership
 import io.github.bayang.jelu.service.ReadingEventService
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.swagger.v3.oas.annotations.responses.ApiResponse
@@ -44,6 +47,7 @@ private val logger = KotlinLogging.logger {}
 class ReadingEventsController(
     private val repository: ReadingEventService,
     private val properties: JeluProperties,
+    private val ownership: Ownership,
 ) {
     @GetMapping(path = ["/reading-events"])
     fun readingEvents(
@@ -64,8 +68,18 @@ class ReadingEventsController(
         endedBefore: LocalDate?,
         @PageableDefault(page = 0, size = 20, direction = Sort.Direction.DESC, sort = ["modificationDate"]) @ParameterObject pageable:
             Pageable,
-    ): Page<ReadingEventDto> =
-        repository.findAll(eventTypes, userId, bookId, startedAfter, startedBefore, endedAfter, endedBefore, pageable)
+        principal: Authentication,
+    ): Page<ReadingEventDto> {
+        // without a userId, non-admins only see their own events
+        val target =
+            if (userId == null && !ownership.isAdmin(principal)) {
+                ownership.callerId(principal) ?: throw JeluAuthenticationException("Resource unauthorized")
+            } else {
+                userId
+            }
+        if (target != null) ownership.checkOwner(target, principal)
+        return repository.findAll(eventTypes, target, bookId, startedAfter, startedBefore, endedAfter, endedBefore, pageable)
+    }
 
     @GetMapping(path = ["/reading-events/me"])
     fun myReadingEvents(
@@ -118,14 +132,20 @@ class ReadingEventsController(
         @RequestBody
         @Valid
         readingEvent: UpdateReadingEventDto,
-    ): ReadingEventDto = repository.updateReadingEvent(readingEventId, readingEvent)
+        principal: Authentication,
+    ): ReadingEventDto {
+        ownership.check(Owned.READING_EVENT, readingEventId, principal)
+        return repository.updateReadingEvent(readingEventId, readingEvent)
+    }
 
     @ApiResponse(responseCode = "204", description = "Deleted the reading event")
     @DeleteMapping(path = ["/reading-events/{id}"])
     fun deleteEventById(
         @PathVariable("id")
         eventId: UUID,
+        principal: Authentication,
     ): ResponseEntity<Unit> {
+        ownership.check(Owned.READING_EVENT, eventId, principal)
         repository.deleteReadingEventById(eventId)
         return ResponseEntity.noContent().build()
     }

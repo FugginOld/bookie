@@ -5,8 +5,9 @@ import io.github.bayang.jelu.dto.BookQuoteDto
 import io.github.bayang.jelu.dto.CreateBookQuoteDto
 import io.github.bayang.jelu.dto.JeluUser
 import io.github.bayang.jelu.dto.UpdateBookQuoteDto
-import io.github.bayang.jelu.errors.JeluAuthenticationException
 import io.github.bayang.jelu.service.BookQuoteService
+import io.github.bayang.jelu.service.Owned
+import io.github.bayang.jelu.service.Ownership
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import jakarta.validation.Valid
 import org.springdoc.core.annotations.ParameterObject
@@ -31,6 +32,7 @@ import java.util.UUID
 @RequestMapping("/api/v1")
 class BookQuoteController(
     private val bookQuoteService: BookQuoteService,
+    private val ownership: Ownership,
 ) {
     @PostMapping(path = ["/book-quotes"])
     fun createBookQuote(
@@ -45,14 +47,23 @@ class BookQuoteController(
         @RequestParam(name = "bookId", required = false) bookId: UUID?,
         @RequestParam(name = "visibility", required = false) visibility: Visibility?,
         @PageableDefault(page = 0, size = 20, direction = Sort.Direction.DESC, sort = ["creationDate"]) @ParameterObject pageable: Pageable,
-    ): Page<BookQuoteDto> = bookQuoteService.find(userId, bookId, visibility, pageable)
+        principal: Authentication,
+    ): Page<BookQuoteDto> {
+        val viewerId = ownership.callerId(principal)
+        val appliedVisibility = if (viewerId == null) Visibility.PUBLIC else visibility
+        return bookQuoteService.find(userId, bookId, appliedVisibility, pageable, viewerId)
+    }
 
     @PutMapping(path = ["/book-quotes/{id}"])
     fun updateBookQuote(
         @PathVariable("id") bookQuoteId: UUID,
         @RequestBody @Valid
         updateBookQuoteDto: UpdateBookQuoteDto,
-    ): BookQuoteDto = bookQuoteService.update(bookQuoteId, updateBookQuoteDto)
+        principal: Authentication,
+    ): BookQuoteDto {
+        ownership.check(Owned.BOOK_QUOTE, bookQuoteId, principal)
+        return bookQuoteService.update(bookQuoteId, updateBookQuoteDto)
+    }
 
     @GetMapping(path = ["/book-quotes/{id}"])
     fun getBookQuote(
@@ -60,8 +71,8 @@ class BookQuoteController(
         principal: Authentication?,
     ): BookQuoteDto {
         val quote = bookQuoteService.findById(bookQuoteId)
-        if (quote.visibility == Visibility.PRIVATE && principal == null) {
-            throw JeluAuthenticationException("Resource unauthorized")
+        if (quote.visibility == Visibility.PRIVATE) {
+            ownership.check(Owned.BOOK_QUOTE, bookQuoteId, principal)
         }
         return quote
     }
@@ -70,7 +81,9 @@ class BookQuoteController(
     @DeleteMapping(path = ["/book-quotes/{id}"])
     fun deleteBookQuoteById(
         @PathVariable("id") bookQuoteId: UUID,
+        principal: Authentication,
     ): ResponseEntity<Unit> {
+        ownership.check(Owned.BOOK_QUOTE, bookQuoteId, principal)
         bookQuoteService.delete(bookQuoteId)
         return ResponseEntity.noContent().build()
     }

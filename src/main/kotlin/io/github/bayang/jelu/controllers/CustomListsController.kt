@@ -5,8 +5,9 @@ import io.github.bayang.jelu.dto.BookDto
 import io.github.bayang.jelu.dto.CustomListDto
 import io.github.bayang.jelu.dto.CustomListRemoveDto
 import io.github.bayang.jelu.dto.JeluUser
-import io.github.bayang.jelu.errors.JeluAuthenticationException
 import io.github.bayang.jelu.service.CustomListService
+import io.github.bayang.jelu.service.Owned
+import io.github.bayang.jelu.service.Ownership
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import jakarta.validation.Valid
@@ -34,6 +35,7 @@ private val logger = KotlinLogging.logger {}
 class CustomListsController(
     private val customListService: CustomListService,
     private val properties: JeluProperties,
+    private val ownership: Ownership,
 ) {
     @GetMapping(path = ["/custom-lists"])
     fun userMessages(
@@ -50,6 +52,7 @@ class CustomListsController(
         principal: Authentication,
     ): CustomListDto =
         if (customListDto.id != null) {
+            ownership.check(Owned.CUSTOM_LIST, customListDto.id, principal)
             customListService.update(customListDto)
         } else {
             customListService.save(customListDto, (principal.principal as JeluUser).user.id!!)
@@ -70,8 +73,8 @@ class CustomListsController(
         principal: Authentication?,
     ): CustomListDto {
         val list = customListService.findById(listId)
-        if (!list.public && principal == null) {
-            throw JeluAuthenticationException("Resource unauthorized")
+        if (!list.public) {
+            ownership.check(Owned.CUSTOM_LIST, listId, principal)
         }
         return list
     }
@@ -81,13 +84,20 @@ class CustomListsController(
         @PathVariable("id") listId: UUID,
         @PageableDefault(page = 0, size = 20, direction = Sort.Direction.DESC, sort = ["title"]) @ParameterObject pageable: Pageable,
         principal: Authentication?,
-    ): Page<BookDto> = customListService.findListBooks(listId, pageable, principal)
+    ): Page<BookDto> {
+        if (!customListService.findById(listId).public) {
+            ownership.check(Owned.CUSTOM_LIST, listId, principal)
+        }
+        return customListService.findListBooks(listId, pageable, principal)
+    }
 
     @ApiResponse(responseCode = "204", description = "Deleted the Custom list")
     @DeleteMapping(path = ["/custom-lists/{id}"])
     fun deleteListById(
         @PathVariable("id") listId: UUID,
+        principal: Authentication,
     ): ResponseEntity<Unit> {
+        ownership.check(Owned.CUSTOM_LIST, listId, principal)
         customListService.delete(listId)
         return ResponseEntity.noContent().build()
     }

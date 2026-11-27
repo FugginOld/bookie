@@ -5,7 +5,8 @@ import io.github.bayang.jelu.dto.CreateReviewDto
 import io.github.bayang.jelu.dto.JeluUser
 import io.github.bayang.jelu.dto.ReviewDto
 import io.github.bayang.jelu.dto.UpdateReviewDto
-import io.github.bayang.jelu.errors.JeluAuthenticationException
+import io.github.bayang.jelu.service.Owned
+import io.github.bayang.jelu.service.Ownership
 import io.github.bayang.jelu.service.ReviewService
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import jakarta.validation.Valid
@@ -33,6 +34,7 @@ import java.util.UUID
 @RequestMapping("/api/v1")
 class ReviewsController(
     private val reviewService: ReviewService,
+    private val ownership: Ownership,
 ) {
     @PostMapping(path = ["/reviews"])
     fun createReview(
@@ -55,8 +57,9 @@ class ReviewsController(
         @PageableDefault(page = 0, size = 20, direction = Sort.Direction.DESC, sort = ["reviewDate"]) @ParameterObject pageable: Pageable,
         principal: Authentication?,
     ): Page<ReviewDto> {
-        val appliedVisibility = if (principal == null) Visibility.PUBLIC else visibility
-        return reviewService.find(userId, bookId, appliedVisibility, after, before, pageable)
+        val viewerId = ownership.callerId(principal)
+        val appliedVisibility = if (viewerId == null) Visibility.PUBLIC else visibility
+        return reviewService.find(userId, bookId, appliedVisibility, after, before, pageable, viewerId)
     }
 
     @PutMapping(path = ["/reviews/{id}"])
@@ -64,7 +67,11 @@ class ReviewsController(
         @PathVariable("id") reviewId: UUID,
         @RequestBody @Valid
         updateReviewDto: UpdateReviewDto,
-    ): ReviewDto = reviewService.update(reviewId, updateReviewDto)
+        principal: Authentication,
+    ): ReviewDto {
+        ownership.check(Owned.REVIEW, reviewId, principal)
+        return reviewService.update(reviewId, updateReviewDto)
+    }
 
     @GetMapping(path = ["/reviews/{id}"])
     fun getReview(
@@ -72,8 +79,8 @@ class ReviewsController(
         principal: Authentication?,
     ): ReviewDto {
         val review = reviewService.findById(reviewId)
-        if (review.visibility == Visibility.PRIVATE && principal == null) {
-            throw JeluAuthenticationException("Resource unauthorized")
+        if (review.visibility == Visibility.PRIVATE) {
+            ownership.check(Owned.REVIEW, reviewId, principal)
         }
         return review
     }
@@ -82,7 +89,9 @@ class ReviewsController(
     @DeleteMapping(path = ["/reviews/{id}"])
     fun deleteReviewById(
         @PathVariable("id") reviewId: UUID,
+        principal: Authentication,
     ): ResponseEntity<Unit> {
+        ownership.check(Owned.REVIEW, reviewId, principal)
         reviewService.delete(reviewId)
         return ResponseEntity.noContent().build()
     }

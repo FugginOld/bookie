@@ -7,6 +7,7 @@ import io.github.bayang.jelu.utils.nowInstant
 import org.jetbrains.exposed.v1.core.Expression
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.springframework.data.domain.Page
@@ -41,8 +42,12 @@ class BookQuoteRepository {
         bookId: UUID?,
         visibility: Visibility?,
         pageable: Pageable,
+        viewerId: UUID? = null,
     ): Page<BookQuote> {
         val query = BookQuoteTable.selectAll()
+        if (viewerId != null) {
+            query.andWhere { (BookQuoteTable.visibility eq Visibility.PUBLIC) or (BookQuoteTable.user eq viewerId) }
+        }
         if (userId != null) {
             query.andWhere { BookQuoteTable.user eq userId }
         }

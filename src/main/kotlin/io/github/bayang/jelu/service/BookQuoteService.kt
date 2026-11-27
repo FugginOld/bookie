@@ -31,7 +31,8 @@ class BookQuoteService(
         bookId: UUID?,
         visibility: Visibility?,
         pageable: Pageable,
-    ): Page<BookQuoteDto> = bookQuoteRepository.find(userId, bookId, visibility, pageable).map { it.toBookQuoteDto() }
+        viewerId: UUID? = null,
+    ): Page<BookQuoteDto> = bookQuoteRepository.find(userId, bookId, visibility, pageable, viewerId).map { it.toBookQuoteDto() }
 
     @Transactional
     fun update(

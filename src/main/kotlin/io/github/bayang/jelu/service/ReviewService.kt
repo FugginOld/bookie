@@ -35,7 +35,8 @@ class ReviewService(
         after: LocalDate?,
         before: LocalDate?,
         pageable: Pageable,
-    ): Page<ReviewDto> = reviewRepository.find(userId, bookId, visibility, after, before, pageable).map { it.toReviewDto() }
+        viewerId: UUID? = null,
+    ): Page<ReviewDto> = reviewRepository.find(userId, bookId, visibility, after, before, pageable, viewerId).map { it.toReviewDto() }
 
     @Transactional
     fun update(

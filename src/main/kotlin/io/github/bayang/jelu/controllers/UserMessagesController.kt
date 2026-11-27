@@ -6,6 +6,8 @@ import io.github.bayang.jelu.dto.CreateUserMessageDto
 import io.github.bayang.jelu.dto.JeluUser
 import io.github.bayang.jelu.dto.UpdateUserMessageDto
 import io.github.bayang.jelu.dto.UserMessageDto
+import io.github.bayang.jelu.service.Owned
+import io.github.bayang.jelu.service.Ownership
 import io.github.bayang.jelu.service.UserMessageService
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.swagger.v3.oas.annotations.Hidden
@@ -33,6 +35,7 @@ private val logger = KotlinLogging.logger {}
 class UserMessagesController(
     private val userMessageService: UserMessageService,
     private val properties: JeluProperties,
+    private val ownership: Ownership,
 ) {
     @GetMapping(path = ["/user-messages"])
     fun userMessages(
@@ -50,7 +53,11 @@ class UserMessagesController(
         @RequestBody
         @Valid
         updateDto: UpdateUserMessageDto,
-    ): UserMessageDto = userMessageService.update(messageId, updateDto)
+        principal: Authentication,
+    ): UserMessageDto {
+        ownership.check(Owned.USER_MESSAGE, messageId, principal)
+        return userMessageService.update(messageId, updateDto)
+    }
 
     @Hidden
     @PostMapping(path = ["/user-messages"])

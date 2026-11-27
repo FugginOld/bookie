@@ -3,6 +3,8 @@ package io.github.bayang.jelu.controllers
 import io.github.bayang.jelu.dto.CreateShelfDto
 import io.github.bayang.jelu.dto.JeluUser
 import io.github.bayang.jelu.dto.ShelfDto
+import io.github.bayang.jelu.service.Owned
+import io.github.bayang.jelu.service.Ownership
 import io.github.bayang.jelu.service.ShelfService
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import jakarta.validation.Valid
@@ -27,6 +29,7 @@ import java.util.UUID
 @RequestMapping("/api/v1")
 class ShelvesController(
     private val shelvesService: ShelfService,
+    private val ownership: Ownership,
 ) {
     @GetMapping(path = ["/shelves"])
     fun shelves(
@@ -40,7 +43,10 @@ class ShelvesController(
     fun shelfById(
         @PathVariable("id") shelfId: UUID,
         principal: Authentication,
-    ): ShelfDto = shelvesService.findById(shelfId)
+    ): ShelfDto {
+        ownership.check(Owned.SHELF, shelfId, principal)
+        return shelvesService.findById(shelfId)
+    }
 
     @PostMapping(path = ["/shelves"])
     fun saveShelf(
@@ -53,7 +59,9 @@ class ShelvesController(
     @DeleteMapping(path = ["/shelves/{id}"])
     fun deleteShelfById(
         @PathVariable("id") shelfId: UUID,
+        principal: Authentication,
     ): ResponseEntity<Unit> {
+        ownership.check(Owned.SHELF, shelfId, principal)
         shelvesService.delete(shelfId)
         return ResponseEntity.noContent().build()
     }

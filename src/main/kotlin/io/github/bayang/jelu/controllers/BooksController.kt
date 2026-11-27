@@ -20,8 +20,11 @@ import io.github.bayang.jelu.dto.UserBookBulkUpdateDto
 import io.github.bayang.jelu.dto.UserBookLightDto
 import io.github.bayang.jelu.dto.UserBookUpdateDto
 import io.github.bayang.jelu.dto.UserBookWithoutEventsAndUserDto
+import io.github.bayang.jelu.dto.UserDto
 import io.github.bayang.jelu.dto.assertIsJeluUser
 import io.github.bayang.jelu.service.BookService
+import io.github.bayang.jelu.service.Owned
+import io.github.bayang.jelu.service.Ownership
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import jakarta.validation.Valid
@@ -53,6 +56,7 @@ private val logger = KotlinLogging.logger {}
 class BooksController(
     private val repository: BookService,
     private val properties: JeluProperties,
+    private val ownership: Ownership,
 ) {
     @GetMapping(path = ["/books"])
     fun books(
@@ -85,18 +89,28 @@ class BooksController(
     fun bookUsersById(
         @PathVariable("id") bookId: UUID,
         @PageableDefault(page = 0, size = 20, direction = Sort.Direction.ASC, sort = ["login"]) @ParameterObject pageable: Pageable,
-    ) = repository.findBookUsersById(bookId, pageable)
+        principal: Authentication?,
+    ): Page<UserDto> {
+        ownership.requireAdmin(principal)
+        return repository.findBookUsersById(bookId, pageable)
+    }
 
     @GetMapping(path = ["/userbooks/{id}"])
     fun userbookById(
         @PathVariable("id") userbookId: UUID,
-    ) = repository.findUserBookById(userbookId)
+        principal: Authentication,
+    ): UserBookLightDto {
+        ownership.check(Owned.USER_BOOK, userbookId, principal)
+        return repository.findUserBookById(userbookId)
+    }
 
     @ApiResponse(responseCode = "204", description = "Deleted the userbook")
     @DeleteMapping(path = ["/userbooks/{id}"])
     fun deleteUserbookById(
         @PathVariable("id") userbookId: UUID,
+        principal: Authentication,
     ): ResponseEntity<Unit> {
+        ownership.check(Owned.USER_BOOK, userbookId, principal)
         repository.deleteUserBookById(userbookId)
         return ResponseEntity.noContent().build()
     }
@@ -201,6 +215,7 @@ class BooksController(
     ): Page<UserBookWithoutEventsAndUserDto> {
         assertIsJeluUser(principal.principal)
         val finalUserId = userId ?: (principal.principal as JeluUser).user.id!!
+        ownership.checkOwner(finalUserId, principal)
         return repository.findUserBookByCriteria(finalUserId, bookId, eventTypes, toRead, owned, borrowed, pageable)
     }
 
@@ -394,20 +409,32 @@ class BooksController(
         @RequestBody
         @Valid
         book: UserBookUpdateDto,
-    ): UserBookLightDto = repository.update(userBookId, book)
+        principal: Authentication,
+    ): UserBookLightDto {
+        ownership.check(Owned.USER_BOOK, userBookId, principal)
+        return repository.update(userBookId, book)
+    }
 
     @PutMapping(path = ["/userbooks/{id}"], consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun updateUserBook(
         @PathVariable("id") userBookId: UUID,
         @RequestPart("book") @Valid book: UserBookUpdateDto,
         @RequestPart("file", required = false) file: MultipartFile?,
-    ): UserBookLightDto = repository.update(userBookId, book, file)
+        principal: Authentication,
+    ): UserBookLightDto {
+        ownership.check(Owned.USER_BOOK, userBookId, principal)
+        return repository.update(userBookId, book, file)
+    }
 
     @PutMapping(path = ["/userbooks"], consumes = [MediaType.APPLICATION_JSON_VALUE])
     fun bulkUpdateUserBooks(
         @RequestBody @Valid
         bulkUpdateDto: UserBookBulkUpdateDto,
-    ): Int = repository.bulkEditUserbooks(bulkUpdateDto)
+        principal: Authentication,
+    ): Int {
+        bulkUpdateDto.ids.forEach { ownership.check(Owned.USER_BOOK, it, principal) }
+        return repository.bulkEditUserbooks(bulkUpdateDto)
+    }
 
     @PutMapping(path = ["/series/{id}"], consumes = [MediaType.APPLICATION_JSON_VALUE])
     fun updateSeries(

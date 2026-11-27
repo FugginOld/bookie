@@ -64,10 +64,8 @@ class SecurityConfig(
                         "/api/v1/token",
                         "/api/v1/setup/status",
                         "/api/v1/server-settings",
-                        "/api/v1/reviews/**",
                         "/api/v1/oauth2/providers",
                         "/api/v1/username/**",
-                        "/api/v1/custom-lists/remove",
                         "/api/v1/api-tokens/scopes",
                     ).permitAll()
                 it.requestMatchers(HttpMethod.GET, "/api/v1/reviews/**").permitAll()
