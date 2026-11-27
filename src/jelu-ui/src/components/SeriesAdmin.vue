@@ -3,6 +3,8 @@ import { useOruga } from "@oruga-ui/oruga-next"
 import { useTitle } from '@vueuse/core'
 import { computed, ref, Ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useStore } from 'vuex'
+import { key } from '../store'
 import usePagination from "../composables/pagination"
 import useSort from "../composables/sort"
 import { Book } from "../model/Book"
@@ -14,6 +16,7 @@ import { ObjectUtils } from "../utils/ObjectUtils"
 import useTypography from "../composables/typography"
 
 const oruga = useOruga()
+const store = useStore(key)
 
 const { t } = useI18n({
   inheritLocale: true,
@@ -165,6 +168,7 @@ const { typographyClasses } = useTypography()
                 {{ orphanS.name }}
               </h3>
               <button
+                v-if="store.getters.isAdmin"
                 class="btn btn-sm"
                 @click="deleteSeries(orphanS)"
               >
@@ -235,6 +239,7 @@ const { typographyClasses } = useTypography()
           {{ seriesBooks?.totalElements }} {{ t('labels.associated-books') }}
         </div>
         <button
+          v-if="store.getters.isAdmin"
           class="btn btn-sm"
           @click="promptDeleteSeries(series, seriesBooks?.totalElements)"
         >
