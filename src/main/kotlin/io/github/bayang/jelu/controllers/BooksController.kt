@@ -119,7 +119,10 @@ class BooksController(
     @DeleteMapping(path = ["/books/{id}"])
     fun deletebookById(
         @PathVariable("id") bookId: UUID,
+        principal: Authentication,
     ): ResponseEntity<Unit> {
+        // deleting a shared book cascades to every user's records on it
+        ownership.requireAdmin(principal)
         repository.deleteBookById(bookId)
         return ResponseEntity.noContent().build()
     }
