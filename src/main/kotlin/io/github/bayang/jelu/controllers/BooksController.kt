@@ -150,7 +150,10 @@ class BooksController(
     @DeleteMapping(path = ["/series/{seriesId}"])
     fun deleteSeriesById(
         @PathVariable("seriesId") seriesId: UUID,
+        principal: Authentication,
     ): ResponseEntity<Unit> {
+        // deleting a series cascades to every user's rating of it
+        ownership.requireAdmin(principal)
         repository.deleteSeriesById(seriesId)
         return ResponseEntity.noContent().build()
     }
