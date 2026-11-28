@@ -839,7 +839,7 @@ const displayDatepicker = computed(() => {
           </legend>
           <label class="input w-full">
             <input
-              v-model="form.pageCount"
+              v-model.lazy="form.pageCount"
               type="number"
               class="input focus:input-accent"
               min="0"

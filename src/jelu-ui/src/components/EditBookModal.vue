@@ -580,7 +580,7 @@ if (userbook.value.book.publisher != null) {
           </legend>
           <label class="input w-full">
             <input
-              v-model="userbook.book.pageCount"
+              v-model.lazy="userbook.book.pageCount"
               type="number"
               class="input focus:input-accent"
               min="0"

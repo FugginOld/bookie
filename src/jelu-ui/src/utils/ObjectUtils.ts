@@ -119,6 +119,10 @@ export class ObjectUtils {
   public static computePages = (newVals: Array<number | string | null | undefined>, oldVals: Array<number | string | null | undefined>,
     target: { currentPageNumber?: number | null, percentRead?: number | null }, pageCount: number | null) => {
     console.log("pagecount " + pageCount)
+    // an emptied count, or a page that is still unset, says nothing about progress
+    if (pageCount != null && (!pageCount || (newVals[0] == null && oldVals[0] == null))) {
+      return
+    }
     if (pageCount != null) {
       console.log(newVals)
       console.log(oldVals)
