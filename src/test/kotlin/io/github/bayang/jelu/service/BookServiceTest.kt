@@ -1634,7 +1634,7 @@ class BookServiceTest(
                 price = null,
             )
         updated = bookService.update(saved.id, update)
-        Assertions.assertNull(updated.percentRead)
+        Assertions.assertEquals(50, updated.percentRead)
         Assertions.assertEquals(update.currentPageNumber, updated.currentPageNumber)
         Assertions.assertNull(updated.book.pageCount)
         Assertions.assertEquals(1, readingEventService.findAll(null, null, null, null, null, null, null, Pageable.ofSize(30)).totalElements)
@@ -1656,8 +1656,8 @@ class BookServiceTest(
                 price = null,
             )
         updated = bookService.update(saved.id, update)
-        Assertions.assertEquals(0, updated.percentRead)
-        Assertions.assertNull(updated.currentPageNumber)
+        Assertions.assertEquals(50, updated.percentRead)
+        Assertions.assertEquals(20, updated.currentPageNumber)
         Assertions.assertEquals(update.book?.pageCount, updated.book.pageCount)
         Assertions.assertEquals(1, readingEventService.findAll(null, null, null, null, null, null, null, Pageable.ofSize(30)).totalElements)
         Assertions.assertEquals(

@@ -1167,14 +1167,18 @@ class BookRepository(
                 ),
             )
         }
-        found.percentRead = book.percentRead
+        // the edit form and csv re-import send null for progress they leave alone, so null keeps the stored value
+        found.percentRead = book.percentRead ?: found.percentRead
         val current = book.currentPageNumber
-        found.currentPageNumber = current
+        val progressSent = book.percentRead != null || current != null
+        if (progressSent) {
+            found.currentPageNumber = current
+        }
         var total = found.book.pageCount
         if (total == null && book.book?.pageCount != null) {
             total = book.book.pageCount
         }
-        if (total != null) {
+        if (total != null && progressSent) {
             if (current == null) {
                 if (found.percentRead != null) {
                     found.currentPageNumber = total.times(found.percentRead!!).div(100)
@@ -1189,6 +1193,10 @@ class BookRepository(
             }
         }
         if (book.book != null) {
+            // the edit form empties the page number together with the page count
+            if (book.book.pageCount == null && found.book.pageCount != null) {
+                found.currentPageNumber = null
+            }
             update(found.book, fromBookCreateDto(book.book))
         }
         if (book.lastReadingEvent != null) {

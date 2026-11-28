@@ -289,4 +289,83 @@ class CsvReimportTest(
         Assertions.assertEquals(false, after.toRead)
         Assertions.assertEquals(false, after.borrowed)
     }
+
+    // progress is not a csv column: a re-import keeps it exactly, 130 of 321 is 40% and 40% of 321 would be page 128
+    @Test
+    fun blankRowKeepsExactReadingProgress() {
+        val u = user("reimporta")
+        val id = seed(u, "6666666666", "9786666666666")
+        bookService.update(id, UserBookUpdateDto(null, null, null, null, null, null, 130, null, null), null)
+        val before = bookService.findUserBookById(id)
+        Assertions.assertEquals(40, before.percentRead)
+        Assertions.assertEquals(130, before.currentPageNumber)
+        importRow(u, "6666666666", "9786666666666")
+        val after = bookService.findUserBookById(id)
+        Assertions.assertEquals(40, after.percentRead)
+        Assertions.assertEquals(130, after.currentPageNumber)
+        Assertions.assertEquals(before.readingEvents?.size, after.readingEvents?.size)
+    }
+
+    // EditBookModal.vue:121 sends percentRead = null when the progress slider was not touched
+    @Test
+    fun editFormUntouchedProgressKeepsPercentWithoutPageCount() {
+        val u = user("reimporta")
+        val book = fullBook("7777777777", "9787777777777").copy(pageCount = null)
+        val id = bookService.save(CreateUserBookDto(null, null, null, true, book, null, null, null, null, null), u, null).id!!
+        bookService.update(id, UserBookUpdateDto(null, null, null, null, null, 40, null, null, null), null)
+        val cur = bookService.findUserBookById(id)
+        val form = book.copy(id = cur.book.id)
+        bookService.update(
+            id,
+            UserBookUpdateDto(null, null, cur.owned, form, cur.toRead, null, cur.currentPageNumber, cur.borrowed, null),
+            null,
+        )
+        Assertions.assertEquals(40, bookService.findUserBookById(id).percentRead)
+    }
+
+    // the edit form sends the stored page number back: saving a book that never had a page count must keep it
+    @Test
+    fun editFormKeepsPageNumberOfBookWithoutPageCount() {
+        val u = user("reimporta")
+        val book = fullBook("7070707070", "9787070707070").copy(pageCount = null)
+        val id = bookService.save(CreateUserBookDto(null, null, null, true, book, null, null, null, null, null), u, null).id!!
+        bookService.update(id, UserBookUpdateDto(null, null, null, null, null, 40, 20, null, null), null)
+        val cur = bookService.findUserBookById(id)
+        Assertions.assertEquals(20, cur.currentPageNumber)
+        val form = book.copy(id = cur.book.id)
+        bookService.update(
+            id,
+            UserBookUpdateDto(null, null, cur.owned, form, cur.toRead, null, cur.currentPageNumber, cur.borrowed, null),
+            null,
+        )
+        val after = bookService.findUserBookById(id)
+        Assertions.assertEquals(40, after.percentRead)
+        Assertions.assertEquals(20, after.currentPageNumber)
+    }
+
+    // EditBookModal.vue:595, the page count bin empties the page number too and leaves the slider untouched
+    @Test
+    fun clearingPageCountKeepsPercentAndDropsPageNumber() {
+        val u = user("reimporta")
+        val id = seed(u, "8888888888", "9788888888888")
+        val cur = bookService.findUserBookById(id)
+        Assertions.assertEquals(128, cur.currentPageNumber)
+        val form = fullBook("8888888888", "9788888888888").copy(id = cur.book.id, pageCount = null, image = cur.book.image)
+        bookService.update(id, UserBookUpdateDto(null, null, null, form, null, null, null, null, null), null)
+        val after = bookService.findUserBookById(id)
+        Assertions.assertNull(after.book.pageCount)
+        Assertions.assertEquals(40, after.percentRead)
+        Assertions.assertNull(after.currentPageNumber)
+    }
+
+    // guard: emptying the page number in the edit form makes the ui send percentRead 0, which still resets progress
+    @Test
+    fun deliberateResetToZeroStillApplies() {
+        val u = user("reimporta")
+        val id = seed(u, "9999999999", "9789999999999")
+        bookService.update(id, UserBookUpdateDto(null, null, null, null, null, 0, null, null, null), null)
+        val after = bookService.findUserBookById(id)
+        Assertions.assertEquals(0, after.percentRead)
+        Assertions.assertEquals(0, after.currentPageNumber)
+    }
 }
