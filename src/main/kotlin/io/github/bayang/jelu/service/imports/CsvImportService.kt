@@ -518,15 +518,17 @@ class CsvImportService(
                 }.forEach { seriesDto -> series.add(seriesDto) }
         }
         return incoming.copy(
+            // send what the book has for pageCount, publishedDate, series, authors, translators, narrators and tags,
+            // or BookRepository.update clears or replaces it
             id = dbBook.id,
             title = dbBook.title.ifBlank { incoming.title },
             isbn10 = if (dbBook.isbn10.isNullOrBlank()) incoming.isbn10 else null,
             isbn13 = if (dbBook.isbn13.isNullOrBlank()) incoming.isbn13 else null,
             summary = if (dbBook.summary.isNullOrBlank()) incoming.summary else null,
             publisher = if (dbBook.publisher.isNullOrBlank()) incoming.publisher else null,
-            pageCount = if (dbBook.pageCount == null) incoming.pageCount else null,
-            publishedDate = if (dbBook.publishedDate.isNullOrBlank()) incoming.publishedDate else null,
-            series = series,
+            pageCount = dbBook.pageCount ?: incoming.pageCount,
+            publishedDate = if (dbBook.publishedDate.isNullOrBlank()) incoming.publishedDate else dbBook.publishedDate,
+            series = dbBook.series.orEmpty() + series,
             // numberInSeries = if (dbBook.numberInSeries == null) incoming.numberInSeries else null,
             googleId = if (dbBook.googleId.isNullOrBlank()) incoming.googleId else null,
             amazonId = if (dbBook.amazonId.isNullOrBlank()) incoming.amazonId else null,
@@ -537,8 +539,10 @@ class CsvImportService(
             // if image is null, update in bookservice will erase the existing image,
             // we must send the currently existing image
             image = if (dbBook.image.isNullOrBlank()) incoming.image else dbBook.image,
-            authors = authors,
-            tags = tags,
+            authors = dbBook.authors.orEmpty() + authors,
+            translators = dbBook.translators,
+            narrators = dbBook.narrators,
+            tags = dbBook.tags.orEmpty() + tags,
         )
     }
 
