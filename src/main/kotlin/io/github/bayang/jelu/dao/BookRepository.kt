@@ -865,7 +865,9 @@ class BookRepository(
                 .select(BookTable.columns)
                 .where {
                     when (role) {
-                        Role.ANY -> BookAuthors.author eq authorId or (BookTranslators.translator eq authorId)
+                        Role.ANY ->
+                            BookAuthors.author eq authorId or (BookTranslators.translator eq authorId) or
+                                (BookNarrators.narrator eq authorId)
                         Role.AUTHOR -> BookAuthors.author eq authorId
                         Role.TRANSLATOR -> BookTranslators.translator eq authorId
                         Role.NARRATOR -> BookNarrators.narrator eq authorId

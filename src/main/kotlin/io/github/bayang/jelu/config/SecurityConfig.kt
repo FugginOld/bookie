@@ -68,6 +68,8 @@ class SecurityConfig(
                         "/api/v1/username/**",
                         "/api/v1/api-tokens/scopes",
                     ).permitAll()
+                // these two list the caller's own library, so they stay out of the anonymous GET rules below
+                it.requestMatchers(HttpMethod.GET, "/api/v1/books", "/api/v1/custom-lists").hasRole("USER")
                 it.requestMatchers(HttpMethod.GET, "/api/v1/reviews/**").permitAll()
                 it.requestMatchers(HttpMethod.GET, "/api/v1/reviews").permitAll()
                 it.requestMatchers(HttpMethod.GET, "/api/v1/custom-lists/**").permitAll()
