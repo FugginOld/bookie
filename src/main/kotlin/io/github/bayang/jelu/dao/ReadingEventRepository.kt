@@ -15,6 +15,7 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.javatime.year
 import org.jetbrains.exposed.v1.jdbc.andWhere
@@ -105,8 +106,8 @@ class ReadingEventRepository {
         if (bookId != null) {
             query.andWhere { UserBookTable.book eq bookId }
         }
+        query.andWhere { ReadingEventTable.endDate.isNotNull() }
         query.withDistinct(true)
-        // FIXME
         return query.map { resultRow -> resultRow[ReadingEventTable.endDate.year()] }.toList()
     }
 

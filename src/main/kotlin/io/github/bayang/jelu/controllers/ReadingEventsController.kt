@@ -4,18 +4,17 @@ import io.github.bayang.jelu.config.JeluProperties
 import io.github.bayang.jelu.dao.ReadingEventType
 import io.github.bayang.jelu.dto.CreateReadingEventDto
 import io.github.bayang.jelu.dto.JeluUser
-import io.github.bayang.jelu.dto.MonthStatsCentsDto
 import io.github.bayang.jelu.dto.MonthStatsDto
 import io.github.bayang.jelu.dto.ReadingEventDto
 import io.github.bayang.jelu.dto.ReadingEventStatsDto
 import io.github.bayang.jelu.dto.UpdateReadingEventDto
-import io.github.bayang.jelu.dto.YearStatsCentsDto
 import io.github.bayang.jelu.dto.YearStatsDto
 import io.github.bayang.jelu.dto.assertIsJeluUser
 import io.github.bayang.jelu.errors.JeluAuthenticationException
 import io.github.bayang.jelu.service.Owned
 import io.github.bayang.jelu.service.Ownership
 import io.github.bayang.jelu.service.ReadingEventService
+import io.github.bayang.jelu.service.ReadingStats
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import jakarta.validation.Valid
@@ -151,77 +150,21 @@ class ReadingEventsController(
     }
 
     @GetMapping(path = ["/stats"])
-    fun stats(principal: Authentication): ResponseEntity<List<YearStatsDto>> {
-        var events: Page<ReadingEventStatsDto>
-        var currentPage = 0
-        val pageSize = 200
-        val yearStats = mutableMapOf<Int, YearStatsCentsDto>()
-        val pricesAlreadyAdded = mutableMapOf<Int, MutableSet<UUID>>()
-        do {
-            events =
-                repository.findAllForStats(
-                    listOf(ReadingEventType.FINISHED, ReadingEventType.DROPPED),
-                    (principal.principal as JeluUser).user.id,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    PageRequest.of(currentPage, pageSize, Sort.by("endDate, asc")),
-                )
-            currentPage++
-            events.forEach {
-                val year = it.endDate!!.year
-                if (yearStats.containsKey(year)) {
-                    if (it.eventType == ReadingEventType.DROPPED) {
-                        yearStats[year] = yearStats[year]!!.copy(dropped = yearStats[year]!!.dropped + 1)
-                    } else if (it.eventType == ReadingEventType.FINISHED) {
-                        var price: Long = 0
-                        if (it.userBook.id != null) {
-                            if (!pricesAlreadyAdded.containsKey(year)) {
-                                pricesAlreadyAdded[year] = mutableSetOf()
-                            }
-                            if (!pricesAlreadyAdded[year]!!.contains(it.userBook.id)) {
-                                pricesAlreadyAdded[year]!!.add(it.userBook.id)
-                                price = it.priceInCents ?: 0
-                            }
-                        }
-                        yearStats[year] =
-                            yearStats[year]!!.copy(
-                                finished = yearStats[year]!!.finished + 1,
-                                pageCount =
-                                    yearStats[year]!!.pageCount + (it.userBook.book.pageCount ?: 0),
-                                priceInCents =
-                                    yearStats[year]!!.priceInCents + price,
-                            )
-                    }
-                } else {
-                    if (it.eventType == ReadingEventType.DROPPED) {
-                        yearStats[year] = YearStatsCentsDto(year = year, dropped = 1)
-                    } else if (it.eventType == ReadingEventType.FINISHED) {
-                        val price = it.priceInCents ?: 0
-                        pricesAlreadyAdded[year] = mutableSetOf(it.userBook.id!!)
-                        yearStats[year] =
-                            YearStatsCentsDto(year = year, finished = 1, pageCount = it.userBook.book.pageCount ?: 0, priceInCents = price)
-                    }
-                }
-            }
-        } while (!events.isEmpty)
-        return ResponseEntity.ok(yearStats.values.map { it.toYearStatsDto() }.sortedBy { it.year })
-    }
+    fun stats(principal: Authentication): ResponseEntity<List<YearStatsDto>> =
+        ResponseEntity.ok(ReadingStats.byYear(finishedOrDropped(principal)))
 
     @GetMapping(path = ["/stats/{year}"])
     fun statsForYear(
         @PathVariable("year") year: Int,
         principal: Authentication,
-    ): ResponseEntity<List<MonthStatsDto>> {
-        var events: Page<ReadingEventStatsDto>
+    ): ResponseEntity<List<MonthStatsDto>> = ResponseEntity.ok(ReadingStats.byMonth(year, finishedOrDropped(principal)))
+
+    // every finished or dropped event of the caller; sorted by id so offset paging cannot skip or repeat rows
+    private fun finishedOrDropped(principal: Authentication): List<ReadingEventStatsDto> {
+        val events = mutableListOf<ReadingEventStatsDto>()
         var currentPage = 0
-        val pageSize = 200
-        val monthStats = mutableMapOf<Int, MonthStatsCentsDto>()
-        val pricesAlreadyAdded = mutableMapOf<Int, MutableSet<UUID>>()
         do {
-            events =
+            val page =
                 repository.findAllForStats(
                     listOf(ReadingEventType.FINISHED, ReadingEventType.DROPPED),
                     (principal.principal as JeluUser).user.id,
@@ -230,52 +173,11 @@ class ReadingEventsController(
                     null,
                     null,
                     null,
-                    PageRequest.of(currentPage, pageSize),
+                    PageRequest.of(currentPage++, 200, Sort.by("id")),
                 )
-            currentPage++
-            // FIXME use date filtering in repository method now
-            events.filter { it.endDate != null && it.endDate.year == year }.forEach {
-                val month = it.endDate!!.monthValue
-                if (monthStats.containsKey(month)) {
-                    if (it.eventType == ReadingEventType.DROPPED) {
-                        monthStats[month] = monthStats[month]!!.copy(dropped = monthStats[month]!!.dropped + 1)
-                    } else if (it.eventType == ReadingEventType.FINISHED) {
-                        var price: Long = 0
-                        if (!pricesAlreadyAdded.containsKey(year)) {
-                            pricesAlreadyAdded[year] = mutableSetOf()
-                        }
-                        if (it.userBook.id != null && !pricesAlreadyAdded[year]!!.contains(it.userBook.id)) {
-                            pricesAlreadyAdded[year]!!.add(it.userBook.id)
-                            price = it.priceInCents ?: 0
-                        }
-                        monthStats[month] =
-                            monthStats[month]!!.copy(
-                                finished = monthStats[month]!!.finished + 1,
-                                pageCount =
-                                    monthStats[month]!!.pageCount + (it.userBook.book.pageCount ?: 0),
-                                priceInCents =
-                                    monthStats[month]!!.priceInCents + price,
-                            )
-                    }
-                } else {
-                    if (it.eventType == ReadingEventType.DROPPED) {
-                        monthStats[month] = MonthStatsCentsDto(year = year, dropped = 1, month = month)
-                    } else if (it.eventType == ReadingEventType.FINISHED) {
-                        val price = it.priceInCents ?: 0
-                        pricesAlreadyAdded[year] = mutableSetOf(it.userBook.id!!)
-                        monthStats[month] =
-                            MonthStatsCentsDto(
-                                year = year,
-                                finished = 1,
-                                month = month,
-                                pageCount = it.userBook.book.pageCount ?: 0,
-                                priceInCents = price,
-                            )
-                    }
-                }
-            }
-        } while (!events.isEmpty)
-        return ResponseEntity.ok(monthStats.values.map { it.toMonthStatsDto() }.sortedBy { it.month })
+            events.addAll(page.content)
+        } while (!page.isEmpty)
+        return events
     }
 
     @ApiResponse(description = "Return a list of years for which there are reading events")
