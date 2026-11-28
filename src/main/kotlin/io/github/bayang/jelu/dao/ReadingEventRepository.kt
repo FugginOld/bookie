@@ -151,28 +151,26 @@ class ReadingEventRepository {
         ) {
             throw JeluException("start date cannot be after event date")
         }
-        val alreadyReadingEvent: ReadingEvent? =
-            userBook.readingEvents.find { it.eventType == ReadingEventType.CURRENTLY_READING }
+        // the newest open reading this event can close, any older one stays open
+        val openReading: ReadingEvent? =
+            latest(
+                userBook.readingEvents.filter {
+                    it.eventType == ReadingEventType.CURRENTLY_READING &&
+                        (createReadingEventDto.eventDate == null || createReadingEventDto.eventDate.isAfter(it.startDate))
+                },
+            )
         val instant = nowDateTime()
+        // "currently reading" does not revive an open reading that a later event has overtaken, future dates do not count
+        val startsOver =
+            createReadingEventDto.eventType == ReadingEventType.CURRENTLY_READING &&
+                openReading != null &&
+                userBook.readingEvents.any {
+                    it.eventType != ReadingEventType.CURRENTLY_READING &&
+                        it.lastEventDate.isAfter(openReading.startDate) &&
+                        !it.lastEventDate.isAfter(instant)
+                }
+        val alreadyReadingEvent: ReadingEvent? = openReading.takeUnless { startsOver }
 
-        // we have a previous event,
-        // only update lastReadingEvent if the new one has a date and is effectively after the one already existing
-        if (userBook.lastReadingEventDate != null && createReadingEventDto.eventDate != null) {
-            if (createReadingEventDto.eventDate.isAfter(userBook.lastReadingEventDate)) {
-                userBook.lastReadingEvent = createReadingEventDto.eventType
-                userBook.lastReadingEventDate = createReadingEventDto.eventDate
-            }
-            // no previous event, or the new one does not have a date set lastReadingEvent in any case
-        } else if (userBook.lastReadingEventDate != null && createReadingEventDto.startDate != null) {
-            if (createReadingEventDto.startDate.isAfter(userBook.lastReadingEventDate)) {
-                userBook.lastReadingEvent = createReadingEventDto.eventType
-                userBook.lastReadingEventDate = createReadingEventDto.startDate
-            }
-            // no previous event, or the new one does not have a date set lastReadingEvent in any case
-        } else {
-            userBook.lastReadingEvent = createReadingEventDto.eventType
-            userBook.lastReadingEventDate = createReadingEventDto.eventDate ?: instant
-        }
         if (alreadyReadingEvent != null) {
             if (createReadingEventDto.eventDate == null || createReadingEventDto.eventDate.isAfter(alreadyReadingEvent.startDate)) {
                 logger.debug {
@@ -187,24 +185,39 @@ class ReadingEventRepository {
                 if (alreadyReadingEvent.userBook.toRead == true) {
                     alreadyReadingEvent.userBook.toRead = null
                 }
-                synchronizeReadingProgress(createReadingEventDto, userBook)
+                if (refreshLastReadingEvent(userBook)?.id == alreadyReadingEvent.id) {
+                    synchronizeReadingProgress(createReadingEventDto, userBook)
+                }
                 return alreadyReadingEvent
             }
             // FIXME else : alreadyReadingEvent is not null and createReadingEventDto.eventDate is before an already existing CURRENTLY_READING EVENT
             // this could create CURRENTLY_READING events in the past
             // should we allow this ? Let's wait and see for the moment, user can edit events in bookdetail page
         }
-        synchronizeReadingProgress(createReadingEventDto, userBook)
         val startDate = computeStartDate(createReadingEventDto, instant)
         val endDate = computeEndDate(createReadingEventDto, instant)
-        return ReadingEvent.new {
-            this.creationDate = instant
-            this.startDate = startDate
-            this.endDate = endDate
-            this.modificationDate = instant
-            this.eventType = createReadingEventDto.eventType
-            this.userBook = userBook
+        val created =
+            ReadingEvent.new {
+                this.creationDate = instant
+                this.startDate = startDate
+                this.endDate = endDate
+                this.modificationDate = instant
+                this.eventType = createReadingEventDto.eventType
+                this.userBook = userBook
+            }
+        val last =
+            refreshLastReadingEvent(
+                userBook,
+                userBook.readingEvents
+                    .toList()
+                    .plus(created)
+                    .distinctBy { it.id },
+            )
+        // progress follows only the event that is now the latest, so back-filling an old read leaves it alone
+        if (last?.id == created.id) {
+            synchronizeReadingProgress(createReadingEventDto, userBook)
         }
+        return created
     }
 
     private fun synchronizeReadingProgress(
@@ -223,6 +236,20 @@ class ReadingEventRepository {
                 userBook.currentPageNumber = userBook.book.pageCount
             }
         }
+    }
+
+    // one rule for save, update and delete: the last event is the one that ended latest, or started latest if still open
+    private fun latest(events: Iterable<ReadingEvent>): ReadingEvent? =
+        events.maxWithOrNull(compareBy<ReadingEvent> { it.lastEventDate }.thenBy { it.creationDate })
+
+    private fun refreshLastReadingEvent(
+        userBook: UserBook,
+        events: Iterable<ReadingEvent> = userBook.readingEvents,
+    ): ReadingEvent? {
+        val last = latest(events)
+        userBook.lastReadingEvent = last?.eventType
+        userBook.lastReadingEventDate = last?.lastEventDate
+        return last
     }
 
     private fun computeEndDate(
@@ -290,43 +317,25 @@ class ReadingEventRepository {
                 this.startDate = updateReadingEventDto.startDate
             }
             this.eventType = updateReadingEventDto.eventType
-            val lastEvent =
-                this.userBook.readingEvents
-                    .maxByOrNull { e -> e.lastEventDate }
             if (updateReadingEventDto.eventType == ReadingEventType.FINISHED && this.userBook.toRead == true) {
                 this.userBook.toRead = null
-            }
-            if (lastEvent == null) {
-                this.userBook.lastReadingEvent = null
-                this.userBook.lastReadingEventDate = null
-            } else {
-                this.userBook.lastReadingEventDate = lastEvent.lastEventDate
-                this.userBook.lastReadingEvent = lastEvent.eventType
             }
             // edit an event that was finished or dropped and reset it back to currently reading
             if (updateReadingEventDto.eventType == ReadingEventType.CURRENTLY_READING) {
                 this.endDate = null
             }
+            refreshLastReadingEvent(this.userBook)
         }
     }
 
     fun deleteReadingEventById(eventId: UUID) {
         val entity: ReadingEvent = ReadingEvent[eventId]
         val userbook = entity.userBook
-        if (entity.eventType == ReadingEventType.CURRENTLY_READING) {
+        if (entity.eventType == ReadingEventType.CURRENTLY_READING && latest(userbook.readingEvents)?.id == entity.id) {
             userbook.percentRead = 0
             userbook.currentPageNumber = null
         }
         entity.delete()
-        val lastEvent =
-            userbook.readingEvents
-                .maxByOrNull { e -> e.modificationDate }
-        if (lastEvent == null) {
-            userbook.lastReadingEvent = null
-            userbook.lastReadingEventDate = null
-        } else {
-            userbook.lastReadingEventDate = lastEvent.modificationDate
-            userbook.lastReadingEvent = lastEvent.eventType
-        }
+        refreshLastReadingEvent(userbook)
     }
 }
