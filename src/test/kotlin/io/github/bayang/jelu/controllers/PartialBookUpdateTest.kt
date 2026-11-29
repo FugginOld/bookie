@@ -2,20 +2,27 @@ package io.github.bayang.jelu.controllers
 
 import io.github.bayang.jelu.authorDto
 import io.github.bayang.jelu.bookDto
+import io.github.bayang.jelu.config.JeluProperties
 import io.github.bayang.jelu.dto.SeriesOrderDto
 import io.github.bayang.jelu.dto.UserBookLightDto
 import io.github.bayang.jelu.dto.UserBookUpdateDto
 import io.github.bayang.jelu.tagDto
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.data.domain.Pageable
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
+import org.springframework.mock.web.MockMultipartFile
 import org.springframework.mock.web.MockPart
+import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.put
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers
+import java.io.File
 import java.util.UUID
 
 // fork issue 7: a key left out of a book PUT keeps its value, an explicit null or [] clears it
@@ -33,9 +40,12 @@ class PartialBookUpdateTest : OwnershipTestBase("pp") {
             "percentRead" to 39,
         )
 
+    @Autowired lateinit var properties: JeluProperties
+
     private val authorIds = mutableSetOf<UUID>()
     private val tagIds = mutableSetOf<UUID>()
     private val seriesIds = mutableSetOf<UUID>()
+    private val coverBookIds = mutableSetOf<UUID>()
 
     // the database is shared and BookServiceTest counts orphan authors, so nothing seeded here may outlive the class
     @AfterAll
@@ -43,6 +53,7 @@ class PartialBookUpdateTest : OwnershipTestBase("pp") {
         authorIds.forEach { bookService.deleteAuthorById(it) }
         tagIds.forEach { bookService.deleteTagById(it) }
         seriesIds.forEach { bookService.deleteSeriesById(it) }
+        coverBookIds.forEach { bookService.deleteBookById(it) }
     }
 
     private fun seed(): UserBookLightDto {
@@ -149,6 +160,98 @@ class PartialBookUpdateTest : OwnershipTestBase("pp") {
             }.andExpect { status { isOk() } }
         assertEquals("pp book renamed", title(ub.id!!))
         assertEquals(kept, fields(ub.id!!))
+    }
+
+    private fun bobsFields(bookId: UUID): Map<String, Any?> {
+        val ub = bookService.findUserBookByCriteria(bob.id!!, bookId, null, null, null, null, Pageable.ofSize(1)).content.first()
+        // progress is alice's, not part of the book
+        return fields(ub.id!!) - "currentPageNumber" - "percentRead"
+    }
+
+    private val keptBook = kept - "currentPageNumber" - "percentRead"
+
+    // fork issue 14: adding an existing book to a library follows the same rule as a PUT
+    @Test
+    fun jsonAddingAnExistingBookKeepsUnsentFields() {
+        val bookId = seed().book.id!!
+        mvc
+            .post("/api/v1/userbooks") {
+                asUser(bob)
+                json("""{"book":{"id":"$bookId","title":"pp-seed"}}""")
+            }.andExpect { status { isOk() } }
+        assertEquals(keptBook, bobsFields(bookId))
+    }
+
+    @Test
+    fun multipartAddingAnExistingBookKeepsUnsentFields() {
+        val bookId = seed().book.id!!
+        val part =
+            MockPart("book", """{"book":{"id":"$bookId","title":"pp-seed"}}""".toByteArray())
+                .apply { headers.contentType = MediaType.APPLICATION_JSON }
+        mvc
+            .perform(
+                MockMvcRequestBuilders
+                    .multipart("/api/v1/userbooks")
+                    .part(part)
+                    .header(HttpHeaders.AUTHORIZATION, basicAuth(bob)),
+            ).andExpect(MockMvcResultMatchers.status().isOk)
+        assertEquals(keptBook, bobsFields(bookId))
+    }
+
+    @Test
+    fun addingAnExistingBookStillClearsOnExplicitNullOrEmpty() {
+        val bookId = seed().book.id!!
+        mvc
+            .post("/api/v1/userbooks") {
+                asUser(bob)
+                json(
+                    """{"book":{"id":"$bookId","title":"pp-seed","pageCount":null,"publishedDate":null,"translators":[],"narrators":[],"series":[]}}""",
+                )
+            }.andExpect { status { isOk() } }
+        val cleared =
+            keptBook +
+                mapOf(
+                    "pageCount" to null,
+                    "publishedDate" to null,
+                    "translators" to emptyList<String>(),
+                    "narrators" to emptyList<String>(),
+                    "series" to emptyList<Any>(),
+                )
+        assertEquals(cleared, bobsFields(bookId))
+    }
+
+    @Test
+    fun addingAnExistingBookWithoutAnImageKeepsTheCoverReference() {
+        val cover = MockMultipartFile("file", "cover.jpg", "image/jpeg", byteArrayOf(1, 2, 3))
+        val book = bookService.save(bookDto("pp-cover").copy(authors = emptyList()), cover)
+        coverBookIds.add(book.id!!)
+        val before = book.image!!
+        // with the file gone, a filled in image would fail to save and clear the reference
+        assertTrue(File(properties.files.images, before).delete())
+        mvc
+            .post("/api/v1/userbooks") {
+                asUser(bob)
+                json("""{"book":{"id":"${book.id}","title":"pp-cover"}}""")
+            }.andExpect { status { isOk() } }
+        assertEquals(before, bookService.findBookById(book.id!!).image)
+    }
+
+    @Test
+    fun addingABookWithABadBodyIsRejected() {
+        val cases =
+            listOf(
+                """{}""" to 400,
+                """{"book":"x"}""" to 400,
+                """{"book":{"title":"pp","pageCount":"abc"}}""" to 400,
+                """{"book":{"id":"${UUID.randomUUID()}","title":"pp"}}""" to 404,
+            )
+        cases.forEach { (body, expected) ->
+            mvc
+                .post("/api/v1/userbooks") {
+                    asUser(bob)
+                    json(body)
+                }.andExpect { status { isEqualTo(expected) } }
+        }
     }
 
     @Test

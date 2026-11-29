@@ -362,17 +362,17 @@ class BooksController(
 
     @PostMapping(path = ["/userbooks"], consumes = [MediaType.APPLICATION_JSON_VALUE])
     fun saveUserBook(
-        @RequestBody @Valid
-        book: CreateUserBookDto,
+        @RequestBody
+        book: ObjectNode,
         principal: Authentication,
-    ): UserBookLightDto = repository.save(book, (principal.principal as JeluUser).user, null)
+    ): UserBookLightDto = repository.save(readNewUserBook(book), (principal.principal as JeluUser).user, null)
 
     @PostMapping(path = ["/userbooks"], consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun saveUserBook(
-        @RequestPart("book") @Valid book: CreateUserBookDto,
+        @RequestPart("book") book: ObjectNode,
         principal: Authentication,
         @RequestPart("file", required = false) file: MultipartFile?,
-    ): UserBookLightDto = repository.save(book, (principal.principal as JeluUser).user, file)
+    ): UserBookLightDto = repository.save(readNewUserBook(book), (principal.principal as JeluUser).user, file)
 
     @PostMapping(path = ["/authors"])
     fun saveAuthor(
@@ -404,6 +404,18 @@ class BooksController(
     ): UserBookUpdateDto {
         (body.get("book") as? ObjectNode)?.let { body.set("book", keepUnsent(it, repository.findUserBookById(userBookId).book)) }
         return read(body, UserBookUpdateDto::class.java)
+    }
+
+    // adding an existing book updates it, so unsent keys are kept as on a PUT (fork issue 14)
+    private fun readNewUserBook(body: ObjectNode): CreateUserBookDto {
+        val sent = read(body, CreateUserBookDto::class.java)
+        val bookId = sent.book.id ?: return sent
+        val book = body.get("book") as ObjectNode
+        val merged = keepUnsent(book, repository.findBookById(bookId))
+        // a sent image gets saved as a new cover, so the current one must not be filled in
+        if (!book.has("image")) merged.remove("image")
+        body.set("book", merged)
+        return read(body, CreateUserBookDto::class.java)
     }
 
     @PutMapping(path = ["/books/{id}"])
