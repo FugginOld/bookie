@@ -534,7 +534,7 @@ class BookService(
                     if (filtered == null) {
                         filtered = mutableListOf()
                     }
-                    if (!filtered.contains(authorToKeepDto)) {
+                    if (dto.authors?.any { it.id == otherId } == true && !filtered.contains(authorToKeepDto)) {
                         filtered.add(authorToKeepDto)
                     }
                     dto.authors = filtered
@@ -543,7 +543,7 @@ class BookService(
                     if (filteredTranslators == null) {
                         filteredTranslators = mutableListOf()
                     }
-                    if (!filteredTranslators.contains(authorToKeepDto)) {
+                    if (dto.translators?.any { it.id == otherId } == true && !filteredTranslators.contains(authorToKeepDto)) {
                         filteredTranslators.add(authorToKeepDto)
                     }
                     dto.translators = filteredTranslators
@@ -552,7 +552,7 @@ class BookService(
                     if (filteredNarrators == null) {
                         filteredNarrators = mutableListOf()
                     }
-                    if (!filteredNarrators.contains(authorToKeepDto)) {
+                    if (dto.narrators?.any { it.id == otherId } == true && !filteredNarrators.contains(authorToKeepDto)) {
                         filteredNarrators.add(authorToKeepDto)
                     }
                     dto.narrators = filteredNarrators

@@ -3217,6 +3217,31 @@ class BookServiceTest(
     }
 
     @Test
+    fun testMergeAuthorsMovesOnlyTheRolesHeld() {
+        val dupe = authorDto(name = "dupe")
+        val other = authorDto(name = "other")
+        val kept = bookService.save(bookDto("kept").copy(authors = mutableListOf(authorDto(name = "keep"))), null)
+        val asAuthor = bookService.save(bookDto("author").copy(authors = mutableListOf(dupe)), null)
+        val asTranslator =
+            bookService.save(bookDto("translator").copy(authors = mutableListOf(other), translators = mutableListOf(dupe)), null)
+        val asNarrator =
+            bookService.save(bookDto("narrator").copy(authors = mutableListOf(other), narrators = mutableListOf(dupe)), null)
+        val keepId = kept.authors!![0].id!!
+        // positional: id and dates, then name, then the eleven other fields, all unchanged
+        val update = AuthorUpdateDto(null, null, null, "keep", null, null, null, null, null, null, null, null, null, null, null)
+
+        bookService.mergeAuthors(keepId, asAuthor.authors!![0].id!!, update, user())
+
+        fun roles(id: UUID) =
+            bookService.findBookById(id).let { book ->
+                listOf(book.authors, book.translators, book.narrators).map { list -> list.orEmpty().map { it.name } }
+            }
+        Assertions.assertEquals(listOf(listOf("keep"), emptyList(), emptyList()), roles(asAuthor.id!!))
+        Assertions.assertEquals(listOf(listOf("other"), listOf("keep"), emptyList()), roles(asTranslator.id!!))
+        Assertions.assertEquals(listOf(listOf("other"), emptyList(), listOf("keep")), roles(asNarrator.id!!))
+    }
+
+    @Test
     fun testGetAuthors() {
         val authorDto1 = authorDto(name = "author1")
         val authorDto2 = authorDto(name = "toto")
