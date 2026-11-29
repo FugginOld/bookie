@@ -3301,6 +3301,20 @@ class BookServiceTest(
         Assertions.assertEquals(0, allAuthors.totalElements)
     }
 
+    @Test
+    fun testUpdateThatFailsLeavesTheBookAsItWas() {
+        val saved = bookService.save(bookDto("kept"), null)
+        val update = fromBookCreateDto(bookDto("changed"))
+        // the title is written before the unknown author is looked up
+        update.authors = listOf(authorDto().copy(id = UUID.randomUUID()))
+
+        Assertions.assertThrows(EntityNotFoundException::class.java) {
+            bookService.update(saved.id!!, update)
+        }
+
+        Assertions.assertEquals("kept", bookService.findBookById(saved.id!!).title)
+    }
+
     fun user(): UserDto {
         val userDetail = userService.loadUserByUsername("testuser")
         return (userDetail as JeluUser).user

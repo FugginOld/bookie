@@ -485,6 +485,22 @@ class ReadingEventServiceTest(
     }
 
     @Test
+    fun testRejectedEventDoesNotAddTheBookToTheUser() {
+        val savedBook = bookService.save(bookDto(), null)
+        val start = nowDateTime()
+
+        assertThrows<JeluException> {
+            readingEventService.save(
+                CreateReadingEventDto(ReadingEventType.FINISHED, savedBook.id, start.minus(1, ChronoUnit.DAYS), start),
+                user(),
+            )
+        }
+
+        val userBooks = bookService.findUserBookByCriteria(user().id!!, null, null, null, null, null, Pageable.ofSize(30))
+        Assertions.assertEquals(0, userBooks.totalElements)
+    }
+
+    @Test
     fun testUpdateEvent() {
         val createBook = bookDto()
         val createUserBookDto = createUserBookDto(createBook, ReadingEventType.FINISHED, nowDateTime(), true)
