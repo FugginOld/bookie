@@ -414,6 +414,8 @@ class BooksController(
         val merged = keepUnsent(book, repository.findBookById(bookId))
         // a sent image gets saved as a new cover, so the current one must not be filled in
         if (!book.has("image")) merged.remove("image")
+        // an explicit null becomes blank, which the save reads as "remove the cover" (fork issue 16)
+        if (book.get("image")?.isNull == true) merged.put("image", "")
         body.set("book", merged)
         return read(body, CreateUserBookDto::class.java)
     }

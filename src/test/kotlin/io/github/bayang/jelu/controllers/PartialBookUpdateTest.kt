@@ -3,12 +3,15 @@ package io.github.bayang.jelu.controllers
 import io.github.bayang.jelu.authorDto
 import io.github.bayang.jelu.bookDto
 import io.github.bayang.jelu.config.JeluProperties
+import io.github.bayang.jelu.dto.BookDto
 import io.github.bayang.jelu.dto.SeriesOrderDto
 import io.github.bayang.jelu.dto.UserBookLightDto
 import io.github.bayang.jelu.dto.UserBookUpdateDto
 import io.github.bayang.jelu.tagDto
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -234,6 +237,75 @@ class PartialBookUpdateTest : OwnershipTestBase("pp") {
                 json("""{"book":{"id":"${book.id}","title":"pp-cover"}}""")
             }.andExpect { status { isOk() } }
         assertEquals(before, bookService.findBookById(book.id!!).image)
+    }
+
+    private fun seedCover(): BookDto {
+        val cover = MockMultipartFile("file", "cover.jpg", "image/jpeg", byteArrayOf(1, 2, 3))
+        val book = bookService.save(bookDto("pp-cover").copy(authors = emptyList()), cover)
+        coverBookIds.add(book.id!!)
+        return book
+    }
+
+    // fork issue 16: an explicit null removes the cover when adding an existing book, as on a PUT
+    @Test
+    fun jsonAddingAnExistingBookWithANullImageRemovesTheCover() {
+        val book = seedCover()
+        mvc
+            .post("/api/v1/userbooks") {
+                asUser(bob)
+                json("""{"book":{"id":"${book.id}","title":"pp-cover","image":null}}""")
+            }.andExpect { status { isOk() } }
+        assertNull(bookService.findBookById(book.id!!).image)
+        assertFalse(File(properties.files.images, book.image!!).exists())
+    }
+
+    @Test
+    fun multipartAddingAnExistingBookWithANullImageRemovesTheCover() {
+        val book = seedCover()
+        val part =
+            MockPart("book", """{"book":{"id":"${book.id}","title":"pp-cover","image":null}}""".toByteArray())
+                .apply { headers.contentType = MediaType.APPLICATION_JSON }
+        mvc
+            .perform(
+                MockMvcRequestBuilders
+                    .multipart("/api/v1/userbooks")
+                    .part(part)
+                    .header(HttpHeaders.AUTHORIZATION, basicAuth(bob)),
+            ).andExpect(MockMvcResultMatchers.status().isOk)
+        assertNull(bookService.findBookById(book.id!!).image)
+        assertFalse(File(properties.files.images, book.image!!).exists())
+    }
+
+    @Test
+    fun anUploadedCoverWinsOverANullImage() {
+        val book = seedCover()
+        val part =
+            MockPart("book", """{"book":{"id":"${book.id}","title":"pp-cover","image":null}}""".toByteArray())
+                .apply { headers.contentType = MediaType.APPLICATION_JSON }
+        mvc
+            .perform(
+                MockMvcRequestBuilders
+                    .multipart("/api/v1/userbooks")
+                    .file(MockMultipartFile("file", "new.png", "image/png", byteArrayOf(4, 5)))
+                    .part(part)
+                    .header(HttpHeaders.AUTHORIZATION, basicAuth(bob)),
+            ).andExpect(MockMvcResultMatchers.status().isOk)
+        val image = bookService.findBookById(book.id!!).image!!
+        assertTrue(image.endsWith(".png"))
+        assertTrue(File(properties.files.images, image).exists())
+    }
+
+    @Test
+    fun addingACoverlessBookWithANullImageLeavesTheImagesDirAlone() {
+        val other = seedCover()
+        val book = bookService.save(bookDto("pp-bare").copy(authors = emptyList()), null)
+        coverBookIds.add(book.id!!)
+        mvc
+            .post("/api/v1/userbooks") {
+                asUser(bob)
+                json("""{"book":{"id":"${book.id}","title":"pp-bare","image":null}}""")
+            }.andExpect { status { isOk() } }
+        assertTrue(File(properties.files.images, other.image!!).exists())
     }
 
     @Test

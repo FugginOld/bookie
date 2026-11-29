@@ -185,7 +185,11 @@ class BookPersistenceService(
         }
         var backup: File? = null
         var currentImage: File? = null
-        if (file != null || userBook.book.image != null) {
+        // blank means remove, unless a file was uploaded to replace the cover
+        if (file == null && userBook.book.image?.isBlank() == true) {
+            book.image?.takeIf { it.isNotBlank() }?.let { fileManager.deleteImage(it) }
+            book.image = null
+        } else if (file != null || userBook.book.image != null) {
             // existing book used on UserBook already had an image, backup it
             if (!book.image.isNullOrBlank()) {
                 currentImage = File(properties.files.images, book.image)

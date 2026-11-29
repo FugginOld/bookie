@@ -111,6 +111,9 @@ const importBook = () => {
       userbook.value.book.image = imagePath.value
   } else if (deleteImage.value) {
     userbook.value.book.image = null
+  } else if (userbook.value.book.image === null) {
+    // a sent null removes the cover, which may have been added since this form opened
+    userbook.value.book.image = undefined
   }
   if (userbook.value.price != null) {
     if (userbook.value.price <= 0) {
