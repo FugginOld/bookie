@@ -1176,10 +1176,8 @@ class BookRepository(
         if (progressSent) {
             found.currentPageNumber = current
         }
-        var total = found.book.pageCount
-        if (total == null && book.book?.pageCount != null) {
-            total = book.book.pageCount
-        }
+        // measure against the count about to be stored; zero counts as unknown, sent or stored
+        val total = book.book?.pageCount?.takeIf { it > 0 } ?: found.book.pageCount?.takeIf { it > 0 }
         if (total != null && progressSent) {
             if (current == null) {
                 if (found.percentRead != null) {

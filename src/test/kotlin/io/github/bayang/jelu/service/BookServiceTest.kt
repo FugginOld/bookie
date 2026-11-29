@@ -1565,6 +1565,43 @@ class BookServiceTest(
     }
 
     @Test
+    fun progressIsMeasuredAgainstThePageCountSavedWithIt() {
+        val createBook = bookDto()
+        createBook.pageCount = 200
+        val id = bookService.save(createUserBookDto(createBook), user(), null).id!!
+
+        fun save(
+            pageCount: Int,
+            page: Int? = null,
+            percent: Int? = null,
+        ) = bookService.update(
+            id,
+            UserBookUpdateDto(
+                percentRead = percent,
+                book = BookCreateDto(pageCount = pageCount),
+                toRead = null,
+                currentPageNumber = page,
+                lastReadingEvent = null,
+                owned = null,
+                personalNotes = null,
+                borrowed = null,
+                price = null,
+            ),
+        )
+
+        Assertions.assertEquals(25, save(400, page = 100).percentRead)
+        // past the old count but not the new one, so not finished
+        val beyondOld = save(800, page = 500, percent = 62)
+        Assertions.assertEquals(62, beyondOld.percentRead)
+        Assertions.assertEquals(ReadingEventType.CURRENTLY_READING, beyondOld.lastReadingEvent)
+        Assertions.assertEquals(300, save(600, percent = 50).currentPageNumber)
+        // a count of zero is no count, keep measuring against the stored one
+        Assertions.assertEquals(16, save(0, page = 100).percentRead)
+        // zero is stored by now, and must not finish the book on the next save
+        Assertions.assertEquals(16, save(0, page = 100).percentRead)
+    }
+
+    @Test
     fun testUpdateUserbookWithPercentReadAndPageNumber() {
         var entitiesIds = luceneHelper.searchEntitiesIds("title1", LuceneEntity.Book)
         Assertions.assertEquals(0, entitiesIds?.size)
