@@ -798,8 +798,8 @@ getBook()
           <span class="font-semibold capitalize">{{ t('book.series') }} :&nbsp;</span>
           <ul>
             <li
-              v-for="seriesItem in book?.book?.series"
-              :key="seriesItem.seriesId"
+              v-for="(seriesItem, idx) in book?.book?.series"
+              :key="`${seriesItem.seriesId}-${idx}`"
               v-tooltip="{
                 content: () => getSeriesInfo(seriesItem.seriesId as string)
               }"

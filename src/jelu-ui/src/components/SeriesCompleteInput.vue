@@ -80,7 +80,7 @@ const options = computed(() => {
       <ul class="list bg-base-100 rounded-box shadow-md flex flex-col sm:flex-row sm:flex-wrap gap-2">
         <li
           v-for="ser,idx in model"
-          :key="ser.name"
+          :key="idx"
           class="list-row items-center bg-base-200"
         >
           <div>{{ ser.name }}</div>
