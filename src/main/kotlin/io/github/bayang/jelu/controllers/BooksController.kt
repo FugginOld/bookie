@@ -22,6 +22,7 @@ import io.github.bayang.jelu.dto.UserBookUpdateDto
 import io.github.bayang.jelu.dto.UserBookWithoutEventsAndUserDto
 import io.github.bayang.jelu.dto.UserDto
 import io.github.bayang.jelu.dto.assertIsJeluUser
+import io.github.bayang.jelu.errors.JeluValidationException
 import io.github.bayang.jelu.service.BookService
 import io.github.bayang.jelu.service.Owned
 import io.github.bayang.jelu.service.Ownership
@@ -47,6 +48,10 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RequestPart
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.ObjectNode
 import java.util.UUID
 
 private val logger = KotlinLogging.logger {}
@@ -57,6 +62,7 @@ class BooksController(
     private val repository: BookService,
     private val properties: JeluProperties,
     private val ownership: Ownership,
+    private val mapper: JsonMapper,
 ) {
     @GetMapping(path = ["/books"])
     fun books(
@@ -374,14 +380,39 @@ class BooksController(
         author: AuthorDto,
     ): AuthorDto = repository.save(author)
 
+    // a key left out of the sent book keeps the book's current value; an explicit null or [] still clears it (fork issue 7)
+    private fun keepUnsent(
+        sent: ObjectNode,
+        current: BookDto,
+    ): ObjectNode = mapper.valueToTree<ObjectNode>(current).also { it.setAll(sent) }
+
+    // mapping errors stay a 400, as when Spring did the conversion
+    private fun <T : Any> read(
+        node: JsonNode,
+        type: Class<T>,
+    ): T =
+        try {
+            mapper.treeToValue(node, type)
+        } catch (e: JacksonException) {
+            throw JeluValidationException(e.originalMessage ?: "bad body", e)
+        }
+
+    // a missing or null book leaves the book untouched
+    private fun readUserBook(
+        userBookId: UUID,
+        body: ObjectNode,
+    ): UserBookUpdateDto {
+        (body.get("book") as? ObjectNode)?.let { body.set("book", keepUnsent(it, repository.findUserBookById(userBookId).book)) }
+        return read(body, UserBookUpdateDto::class.java)
+    }
+
     @PutMapping(path = ["/books/{id}"])
     fun updateBook(
         @PathVariable("id")
         bookId: UUID,
         @RequestBody
-        @Valid
-        book: BookUpdateDto,
-    ): BookDto = repository.update(bookId, book)
+        book: ObjectNode,
+    ): BookDto = repository.update(bookId, read(keepUnsent(book, repository.findBookById(bookId)), BookUpdateDto::class.java))
 
     @PutMapping(path = ["/authors/{id}"], consumes = [MediaType.APPLICATION_JSON_VALUE])
     fun updateAuthor(
@@ -413,23 +444,22 @@ class BooksController(
         @PathVariable("id")
         userBookId: UUID,
         @RequestBody
-        @Valid
-        book: UserBookUpdateDto,
+        book: ObjectNode,
         principal: Authentication,
     ): UserBookLightDto {
         ownership.check(Owned.USER_BOOK, userBookId, principal)
-        return repository.update(userBookId, book)
+        return repository.update(userBookId, readUserBook(userBookId, book))
     }
 
     @PutMapping(path = ["/userbooks/{id}"], consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun updateUserBook(
         @PathVariable("id") userBookId: UUID,
-        @RequestPart("book") @Valid book: UserBookUpdateDto,
+        @RequestPart("book") book: ObjectNode,
         @RequestPart("file", required = false) file: MultipartFile?,
         principal: Authentication,
     ): UserBookLightDto {
         ownership.check(Owned.USER_BOOK, userBookId, principal)
-        return repository.update(userBookId, book, file)
+        return repository.update(userBookId, readUserBook(userBookId, book), file)
     }
 
     @PutMapping(path = ["/userbooks"], consumes = [MediaType.APPLICATION_JSON_VALUE])

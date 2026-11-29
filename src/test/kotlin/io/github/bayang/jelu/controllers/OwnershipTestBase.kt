@@ -2,6 +2,7 @@ package io.github.bayang.jelu.controllers
 
 import io.github.bayang.jelu.bookDto
 import io.github.bayang.jelu.createUserBookDto
+import io.github.bayang.jelu.dto.BookCreateDto
 import io.github.bayang.jelu.dto.BookDto
 import io.github.bayang.jelu.dto.CreateUserDto
 import io.github.bayang.jelu.dto.UserBookLightDto
@@ -69,9 +70,12 @@ abstract class OwnershipTestBase(
 
     fun newBook(): BookDto = bookService.save(bookDto("$prefix-book").copy(authors = emptyList()), null).also { bookIds.add(it.id!!) }
 
-    fun newUserBook(owner: UserDto): UserBookLightDto =
+    fun newUserBook(
+        owner: UserDto,
+        book: BookCreateDto = bookDto("$prefix-userbook").copy(authors = emptyList()),
+    ): UserBookLightDto =
         bookService
-            .save(createUserBookDto(bookDto("$prefix-userbook").copy(authors = emptyList())), owner, null)
+            .save(createUserBookDto(book), owner, null)
             .also { bookIds.add(it.book.id!!) }
 
     fun basicAuth(user: UserDto): String = "Basic " + Base64.getEncoder().encodeToString("${user.login}:$TEST_PASSWORD".toByteArray())

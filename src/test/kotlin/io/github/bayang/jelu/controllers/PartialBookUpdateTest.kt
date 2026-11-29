@@ -1,0 +1,163 @@
+package io.github.bayang.jelu.controllers
+
+import io.github.bayang.jelu.authorDto
+import io.github.bayang.jelu.bookDto
+import io.github.bayang.jelu.dto.SeriesOrderDto
+import io.github.bayang.jelu.dto.UserBookLightDto
+import io.github.bayang.jelu.dto.UserBookUpdateDto
+import io.github.bayang.jelu.tagDto
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpMethod
+import org.springframework.http.MediaType
+import org.springframework.mock.web.MockPart
+import org.springframework.test.web.servlet.put
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers
+import java.util.UUID
+
+// fork issue 7: a key left out of a book PUT keeps its value, an explicit null or [] clears it
+class PartialBookUpdateTest : OwnershipTestBase("pp") {
+    private val kept =
+        mapOf(
+            "authors" to listOf("PP Author"),
+            "tags" to listOf("pp-tag"),
+            "pageCount" to 321,
+            "publishedDate" to "1999",
+            "translators" to listOf("Tina"),
+            "narrators" to listOf("Ned"),
+            "series" to listOf("PP Saga" to 2.0),
+            "currentPageNumber" to 128,
+            "percentRead" to 39,
+        )
+
+    private val authorIds = mutableSetOf<UUID>()
+    private val tagIds = mutableSetOf<UUID>()
+    private val seriesIds = mutableSetOf<UUID>()
+
+    // the database is shared and BookServiceTest counts orphan authors, so nothing seeded here may outlive the class
+    @AfterAll
+    fun deleteSeeded() {
+        authorIds.forEach { bookService.deleteAuthorById(it) }
+        tagIds.forEach { bookService.deleteTagById(it) }
+        seriesIds.forEach { bookService.deleteSeriesById(it) }
+    }
+
+    private fun seed(): UserBookLightDto {
+        val book =
+            bookDto("pp-seed").copy(
+                authors = listOf(authorDto("PP Author")),
+                tags = listOf(tagDto("pp-tag")),
+                pageCount = 321,
+                publishedDate = "1999",
+                translators = listOf(authorDto("Tina")),
+                narrators = listOf(authorDto("Ned")),
+                series = listOf(SeriesOrderDto(name = "PP Saga", numberInSeries = 2.0)),
+            )
+        val ub = newUserBook(alice, book)
+        with(bookService.findUserBookById(ub.id!!).book) {
+            listOfNotNull(authors, translators, narrators).flatten().forEach { authorIds.add(it.id!!) }
+            tags?.forEach { tagIds.add(it.id!!) }
+            series?.forEach { seriesIds.add(it.seriesId!!) }
+        }
+        bookService.update(ub.id!!, UserBookUpdateDto(null, null, null, null, null, null, 128, null, null))
+        assertEquals(kept, fields(ub.id!!))
+        return ub
+    }
+
+    private fun fields(userBookId: UUID): Map<String, Any?> {
+        val ub = bookService.findUserBookById(userBookId)
+        return mapOf(
+            "authors" to ub.book.authors?.map { it.name },
+            "tags" to ub.book.tags?.map { it.name },
+            "pageCount" to ub.book.pageCount,
+            "publishedDate" to ub.book.publishedDate,
+            "translators" to ub.book.translators?.map { it.name },
+            "narrators" to ub.book.narrators?.map { it.name },
+            "series" to ub.book.series?.map { it.name to it.numberInSeries },
+            "currentPageNumber" to ub.currentPageNumber,
+            "percentRead" to ub.percentRead,
+        )
+    }
+
+    private fun title(userBookId: UUID) = bookService.findUserBookById(userBookId).book.title
+
+    @Test
+    fun jsonPartialBookKeepsUnsentFields() {
+        val ub = seed()
+        mvc
+            .put("/api/v1/userbooks/${ub.id}") {
+                asUser(alice)
+                json("""{"book":{"title":"pp renamed"}}""")
+            }.andExpect { status { isOk() } }
+        assertEquals("pp renamed", title(ub.id!!))
+        assertEquals(kept, fields(ub.id!!))
+    }
+
+    @Test
+    fun multipartPartialBookKeepsUnsentFields() {
+        val ub = seed()
+        val part =
+            MockPart(
+                "book",
+                """{"book":{"title":"pp renamed"}}""".toByteArray(),
+            ).apply { headers.contentType = MediaType.APPLICATION_JSON }
+        mvc
+            .perform(
+                MockMvcRequestBuilders
+                    .multipart(HttpMethod.PUT, "/api/v1/userbooks/{id}", ub.id)
+                    .part(part)
+                    .header(HttpHeaders.AUTHORIZATION, basicAuth(alice)),
+            ).andExpect(MockMvcResultMatchers.status().isOk)
+        assertEquals("pp renamed", title(ub.id!!))
+        assertEquals(kept, fields(ub.id!!))
+    }
+
+    @Test
+    fun explicitNullOrEmptyStillClears() {
+        val ub = seed()
+        mvc
+            .put("/api/v1/userbooks/${ub.id}") {
+                asUser(alice)
+                // the title is sent too: without one the request was a 400 before the fix
+                json(
+                    """{"book":{"title":"pp-seed","pageCount":null,"publishedDate":null,"translators":[],"narrators":[],"series":[]}}""",
+                )
+            }.andExpect { status { isOk() } }
+        val cleared =
+            kept +
+                mapOf(
+                    "pageCount" to null,
+                    "publishedDate" to null,
+                    "translators" to emptyList<String>(),
+                    "narrators" to emptyList<String>(),
+                    "series" to emptyList<Any>(),
+                    "currentPageNumber" to null,
+                )
+        assertEquals(cleared, fields(ub.id!!))
+    }
+
+    @Test
+    fun partialBookPutKeepsUnsentFields() {
+        val ub = seed()
+        mvc
+            .put("/api/v1/books/${ub.book.id}") {
+                asUser(alice)
+                json("""{"title":"pp book renamed"}""")
+            }.andExpect { status { isOk() } }
+        assertEquals("pp book renamed", title(ub.id!!))
+        assertEquals(kept, fields(ub.id!!))
+    }
+
+    @Test
+    fun unreadableBookValueIsBadRequest() {
+        val ub = seed()
+        mvc
+            .put("/api/v1/userbooks/${ub.id}") {
+                asUser(alice)
+                json("""{"book":{"pageCount":"abc"}}""")
+            }.andExpect { status { isBadRequest() } }
+    }
+}
