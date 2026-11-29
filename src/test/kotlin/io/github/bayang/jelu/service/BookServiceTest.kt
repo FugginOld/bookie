@@ -25,6 +25,7 @@ import io.github.bayang.jelu.dto.UserBookLightDto
 import io.github.bayang.jelu.dto.UserBookUpdateDto
 import io.github.bayang.jelu.dto.UserDto
 import io.github.bayang.jelu.dto.fromBookCreateDto
+import io.github.bayang.jelu.errors.JeluValidationException
 import io.github.bayang.jelu.search.LuceneEntity
 import io.github.bayang.jelu.search.LuceneHelper
 import io.github.bayang.jelu.tagDto
@@ -3239,6 +3240,20 @@ class BookServiceTest(
         Assertions.assertEquals(listOf(listOf("keep"), emptyList(), emptyList()), roles(asAuthor.id!!))
         Assertions.assertEquals(listOf(listOf("other"), listOf("keep"), emptyList()), roles(asTranslator.id!!))
         Assertions.assertEquals(listOf(listOf("other"), emptyList(), listOf("keep")), roles(asNarrator.id!!))
+    }
+
+    @Test
+    fun testMergeAuthorWithItselfIsRejected() {
+        val saved = bookService.save(bookDto("self").copy(authors = mutableListOf(authorDto(name = "keep"))), null)
+        val id = saved.authors!![0].id!!
+        // a different name, so a rejected merge that still applied the update would show
+        val update = AuthorUpdateDto(null, null, null, "renamed", null, null, null, null, null, null, null, null, null, null, null)
+
+        Assertions.assertThrows(JeluValidationException::class.java) {
+            bookService.mergeAuthors(id, id, update, user())
+        }
+
+        Assertions.assertEquals(listOf("keep"), bookService.findBookById(saved.id!!).authors?.map { it.name })
     }
 
     @Test

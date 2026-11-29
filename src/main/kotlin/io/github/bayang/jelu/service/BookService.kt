@@ -24,6 +24,7 @@ import io.github.bayang.jelu.dto.UserBookLightDto
 import io.github.bayang.jelu.dto.UserBookUpdateDto
 import io.github.bayang.jelu.dto.UserBookWithoutEventsAndUserDto
 import io.github.bayang.jelu.dto.UserDto
+import io.github.bayang.jelu.errors.JeluValidationException
 import io.github.bayang.jelu.search.LuceneEntity
 import io.github.bayang.jelu.search.LuceneHelper
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -520,6 +521,10 @@ class BookService(
         authorUpdateDto: AuthorUpdateDto,
         user: UserDto,
     ): AuthorDto {
+        // a self-merge never drains the page loop below, then deletes the author being kept
+        if (authorId == otherId) {
+            throw JeluValidationException("cannot merge an author into itself")
+        }
         val pageNum = 0
         val size = 30
         val author = bookRepository.findAuthorsById(authorId)
