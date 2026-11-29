@@ -3315,6 +3315,47 @@ class BookServiceTest(
         Assertions.assertEquals("kept", bookService.findBookById(saved.id!!).title)
     }
 
+    private fun positions(
+        name: String,
+        vararg numbers: Double,
+    ) = numbers.map { SeriesOrderDto(name = name, numberInSeries = it) }
+
+    // saves a book with the first series list, updates it with the second, returns the positions read back
+    private fun updateSeriesPositions(
+        before: List<SeriesOrderDto>,
+        after: List<SeriesOrderDto>,
+    ): List<Double?> {
+        val saved = bookService.save(bookDto("twice").copy(series = before), null)
+        val update = fromBookCreateDto(bookDto("twice"))
+        update.series = after
+        val returned = bookService.update(saved.id!!, update).series.orEmpty()
+        val stored = bookService.findBookById(saved.id).series.orEmpty()
+        // one series however many positions, and the update answers with what it stored
+        Assertions.assertEquals(1, stored.map { it.seriesId }.distinct().size)
+        Assertions.assertEquals(stored.map { it.numberInSeries }.sortedBy { it }, returned.map { it.numberInSeries }.sortedBy { it })
+        return stored.map { it.numberInSeries }.sortedBy { it }
+    }
+
+    @Test
+    fun testUpdateBookInOneSeriesTwiceKeepsBoth() {
+        Assertions.assertEquals(listOf(1.0, 2.0), updateSeriesPositions(positions("s", 1.0, 2.0), positions("s", 1.0, 2.0)))
+    }
+
+    @Test
+    fun testUpdateBookInOneSeriesTwiceMovesOne() {
+        Assertions.assertEquals(listOf(1.0, 3.0), updateSeriesPositions(positions("s", 1.0, 2.0), positions("s", 1.0, 3.0)))
+    }
+
+    @Test
+    fun testUpdateBookInOneSeriesTwiceDropsOne() {
+        Assertions.assertEquals(listOf(1.0), updateSeriesPositions(positions("s", 1.0, 2.0), positions("s", 1.0)))
+    }
+
+    @Test
+    fun testUpdateAddsANewSeriesTwice() {
+        Assertions.assertEquals(listOf(1.0, 2.0), updateSeriesPositions(emptyList(), positions("new", 1.0, 2.0)))
+    }
+
     fun user(): UserDto {
         val userDetail = userService.loadUserByUsername("testuser")
         return (userDetail as JeluUser).user

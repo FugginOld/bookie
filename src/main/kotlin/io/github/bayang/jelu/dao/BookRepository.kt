@@ -1091,6 +1091,7 @@ class BookRepository(
         if (tagsList.isNotEmpty()) {
             updated.tags = SizedCollection(tagsList)
         }
+        val seriesPositions = mutableListOf<Pair<Series, Double?>>()
         book.series?.forEach {
             // first try to find exact match by id
             var seriesEntity: Series? =
@@ -1100,18 +1101,11 @@ class BookRepository(
                     // if no id provided or research by id doesn't return anything try to find by name
                     findSeriesByName(it.name.trim()).firstOrNull()
                 }
-            if (seriesEntity != null) {
-                val alreadyExistingOnBook = updated.seriesAndOrder.find { s -> s.series.id == seriesEntity.id }
-                // this series is not yet on the book, save a new BookSeriesItem
-                if (alreadyExistingOnBook == null) {
-                    save(it, seriesEntity, updated)
-                } else {
-                    // juste update the already exsting BookSeriesItem to avoid duplicates
-                    update(it, seriesEntity, updated)
-                }
-            } else {
-                save(it, updated)
-            }
+            // a series that does not exist yet is created here, with its first position
+            seriesPositions.add((seriesEntity ?: save(it, updated).series) to it.numberInSeries)
+        }
+        seriesPositions.groupBy { it.first.id.value }.values.forEach { entries ->
+            syncPositions(entries.first().first, entries.map { it.second }.distinct(), updated)
         }
         // remove preexisting series which are not in the update dto series
         // which means they are no longer wanted
@@ -1526,21 +1520,28 @@ class BookRepository(
         return created
     }
 
-    fun update(
-        series: SeriesOrderDto,
+    // positions match exactly first, so a book in one series twice keeps both rows (fork issue 1);
+    // a position that matches nothing reuses a leftover row, which is how a single position moves
+    private fun syncPositions(
         seriesEntity: Series,
+        numbers: List<Double?>,
         book: Book,
-    ): BookSeriesItem? {
-        val existing =
-            BookSeriesItem.find { BookSeries.book eq book.id and (BookSeries.series eq seriesEntity.id) }
-        if (!existing.empty()) {
-            val item = existing.firstOrNull()
-            if (item != null) {
-                item.numberInSeries = series.numberInSeries
+    ) {
+        val items = BookSeriesItem.find { BookSeries.book eq book.id and (BookSeries.series eq seriesEntity.id) }.toList()
+        val (kept, spare) = items.partition { it.numberInSeries in numbers }
+        val spareRows = spare.iterator()
+        (numbers - kept.map { it.numberInSeries }.toSet()).forEach { number ->
+            if (spareRows.hasNext()) {
+                spareRows.next().numberInSeries = number
+            } else {
+                BookSeriesItem.new(UUID.randomUUID()) {
+                    this.series = seriesEntity
+                    this.book = book
+                    this.numberInSeries = number
+                }
             }
-            return item
         }
-        return null
+        spareRows.forEach { it.delete() }
     }
 
     fun save(
