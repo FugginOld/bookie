@@ -3356,6 +3356,30 @@ class BookServiceTest(
         Assertions.assertEquals(listOf(1.0, 2.0), updateSeriesPositions(emptyList(), positions("new", 1.0, 2.0)))
     }
 
+    @Test
+    fun testUpdateKeepsASeriesSentInAnotherCaseAndSpacing() {
+        // "other" is not sent back, so it still has to go
+        val before = positions("Harry Potter", 1.0) + positions("other", 1.0)
+        val saved = bookService.save(bookDto("cased").copy(series = before), null)
+        val update = fromBookCreateDto(bookDto("cased"))
+        update.series = positions("  harry potter ", 1.0)
+
+        val stored = bookService.update(saved.id!!, update).series.orEmpty()
+
+        Assertions.assertEquals(listOf("Harry Potter"), stored.map { it.name })
+    }
+
+    @Test
+    fun testUpdateKeepsASeriesSentByIdWithAnOldName() {
+        val saved = bookService.save(bookDto("renamed").copy(series = positions("current", 1.0)), null)
+        val update = fromBookCreateDto(bookDto("renamed"))
+        update.series = bookService.findBookById(saved.id!!).series!!.map { it.copy(name = "old") }
+
+        val stored = bookService.update(saved.id, update).series.orEmpty()
+
+        Assertions.assertEquals(listOf("current"), stored.map { it.name })
+    }
+
     fun user(): UserDto {
         val userDetail = userService.loadUserByUsername("testuser")
         return (userDetail as JeluUser).user

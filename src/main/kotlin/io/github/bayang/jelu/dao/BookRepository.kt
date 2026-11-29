@@ -1109,8 +1109,10 @@ class BookRepository(
         }
         // remove preexisting series which are not in the update dto series
         // which means they are no longer wanted
+        // compare ids, the sent name can differ in case or spacing from the stored one (fork issue 13)
+        val wantedSeries = seriesPositions.map { it.first.id.value }.toSet()
         updated.seriesAndOrder.forEach { bsi ->
-            if (book.series?.find { s -> s.name == bsi.series.name } == null) {
+            if (bsi.series.id.value !in wantedSeries) {
                 logger.trace { "delete previously existing series not in updated list ${bsi.series.name}" }
                 BookSeries.deleteWhere { BookSeries.series eq (bsi.series.id) and (BookSeries.book eq (updated.id)) }
             }
