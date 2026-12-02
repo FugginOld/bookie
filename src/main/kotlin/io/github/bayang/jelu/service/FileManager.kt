@@ -5,6 +5,7 @@ import io.github.bayang.jelu.service.metadata.providers.CalibreMetadataProvider
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -79,9 +80,16 @@ class FileManager(
         return false
     }
 
+    // an image column can hold a string a client sent, so only a bare name is a file of ours
+    fun imageFile(name: String): File? =
+        File(jeluProperties.files.images, name).takeIf {
+            name.isNotBlank() && name != "." && name != ".." && File(name).name == name
+        }
+
     fun deleteImage(path: String): Boolean {
+        val file = imageFile(path) ?: return false
         try {
-            return deletePath(Paths.get(jeluProperties.files.images, path))
+            return deletePath(file.toPath())
         } catch (e: Exception) {
             logger.error(e) { "failed to delete image $path" }
         }

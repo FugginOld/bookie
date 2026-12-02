@@ -79,8 +79,8 @@ class BookPersistenceService(
         if (!skipSave) {
             // if we need to update image and there is already one, backup it
             if (!book.image.isNullOrBlank() && !previousImage.isNullOrBlank()) {
-                val currentImage = File(properties.files.images, previousImage)
-                if (currentImage.exists()) {
+                val currentImage = fileManager.imageFile(previousImage)
+                if (currentImage?.exists() == true) {
                     backup = File(properties.files.images, "$previousImage.bak")
                     Files.move(currentImage.toPath(), backup.toPath())
                 }
@@ -132,8 +132,8 @@ class BookPersistenceService(
         if (!skipSave) {
             // if we need to update image and there is already one, backup it
             if ((file != null || !book.book?.image.isNullOrBlank()) && !previousImage.isNullOrBlank()) {
-                val currentImage = File(properties.files.images, previousImage)
-                if (currentImage.exists()) {
+                val currentImage = fileManager.imageFile(previousImage)
+                if (currentImage?.exists() == true) {
                     backup = File(properties.files.images, "$previousImage.bak")
                     Files.move(currentImage.toPath(), backup.toPath())
                 }
@@ -191,9 +191,10 @@ class BookPersistenceService(
             book.image = null
         } else if (file != null || userBook.book.image != null) {
             // existing book used on UserBook already had an image, backup it
-            if (!book.image.isNullOrBlank()) {
-                currentImage = File(properties.files.images, book.image)
-                if (currentImage.exists()) {
+            // not for a new book: it has no previous cover, its image is the string the client sent
+            if (!newBook && !book.image.isNullOrBlank()) {
+                currentImage = fileManager.imageFile(book.image!!)
+                if (currentImage?.exists() == true) {
                     backup = File(properties.files.images, "${book.image}.bak")
                     Files.move(currentImage.toPath(), backup.toPath())
                 }
@@ -268,8 +269,8 @@ class BookPersistenceService(
             var backup: File? = null
             // if we need to update image and there is already one, backup it
             if ((file != null || !author.image.isNullOrBlank()) && !previousImage.isNullOrBlank()) {
-                val currentImage = File(properties.files.images, previousImage)
-                if (currentImage.exists()) {
+                val currentImage = fileManager.imageFile(previousImage)
+                if (currentImage?.exists() == true) {
                     backup = File(properties.files.images, "$previousImage.bak")
                     Files.move(currentImage.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 }
@@ -313,6 +314,7 @@ class BookPersistenceService(
             try {
                 // file already exists in the right folder, just rename it
                 if (stagedCover == null && dtoImage!!.startsWith(CalibreMetadataProvider.FILE_PREFIX)) {
+                    if (fileManager.imageFile(dtoImage) == null) return null
                     val targetFilename: String =
                         imageName(
                             slugify(title),
